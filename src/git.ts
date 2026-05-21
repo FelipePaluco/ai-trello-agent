@@ -39,5 +39,7 @@ export async function commitAll(worktreePath: string, message: string): Promise<
 }
 
 export async function pushBranch(worktreePath: string, branch: string): Promise<void> {
-  await git(worktreePath, ["push", "-u", "origin", branch]);
+  // force-with-lease: branches are agent-generated per card, so a re-run that
+  // recreated the branch should be able to update its remote counterpart.
+  await git(worktreePath, ["push", "-u", "--force-with-lease", "origin", branch]);
 }
