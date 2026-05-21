@@ -31,15 +31,17 @@ export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string
   }
 
   const label = card.name;
+  const logDir = join(process.cwd(), "claude-logs");
   const imgCount = card.attachments.filter((a) => a.isImage).length;
   log(label, `fetched "${card.name}" (${imgCount} image attachment(s)). Classifying...`);
 
-  const { type, subject } = await classifyCard(card, cfg.clientRepoPath);
+  const { type, subject } = await classifyCard(card, cfg.clientRepoPath, join(logDir, `${card.id}-classify.log`));
   const headline = subject || card.name;
   const slug = slugify(headline);
   const branch = `${type}/${slug}`;
   const commitTitle = `${type}: ${headline}`;
   const worktreePath = join(tmpdir(), "trello-agent", `${card.id}-${slug}`);
+  const claudeLog = join(logDir, `${type}-${slug}-${card.id}.log`);
   log(label, `classified as "${type}" → branch ${branch}`);
 
   try {
@@ -58,8 +60,8 @@ export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string
     }
 
     const prompt = buildPrompt(card, imagePaths);
-    log(label, "running claude to fix the bug (this may take a while)...");
-    const result = await runClaude(worktreePath, prompt);
+    log(label, `running claude to fix the bug (this may take a while). Live log: ${claudeLog}`);
+    const result = await runClaude(worktreePath, prompt, claudeLog);
     if (result.exitCode !== 0) {
       log(label, `claude exited ${result.exitCode}`);
       return { cardName: card.name, branch, status: "error", worktreePath, error: `claude exited ${result.exitCode}: ${result.stderr.slice(0, 500)}` };

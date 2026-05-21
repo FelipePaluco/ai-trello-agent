@@ -1,5 +1,8 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { createWriteStream } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { TrelloCard } from "./types/trello";
 
 const exec = promisify(execFile);
@@ -61,17 +64,37 @@ export interface ClaudeResult {
   stderr: string;
 }
 
-export async function runClaude(worktreePath: string, prompt: string): Promise<ClaudeResult> {
-  try {
-    const { stdout, stderr } = await exec(
-      "claude",
-      ["-p", prompt, "--permission-mode", "acceptEdits"],
-      { cwd: worktreePath, maxBuffer: 50 * 1024 * 1024 }
-    );
-    return { exitCode: 0, stdout, stderr };
-  } catch (err: any) {
-    return { exitCode: err.code ?? 1, stdout: err.stdout ?? "", stderr: err.stderr ?? String(err) };
-  }
+// Runs claude -p, streaming its stdout/stderr live into `logFile` as it goes
+// (so it can be tailed) while also capturing them in memory for the result.
+export async function runClaude(worktreePath: string, prompt: string, logFile: string): Promise<ClaudeResult> {
+  await mkdir(dirname(logFile), { recursive: true });
+  const out = createWriteStream(logFile, { flags: "w" });
+  out.write(`# claude run @ ${new Date().toISOString()}\n# cwd: ${worktreePath}\n\n`);
+
+  return new Promise<ClaudeResult>((resolve) => {
+    const child = spawn("claude", ["-p", prompt, "--permission-mode", "acceptEdits"], { cwd: worktreePath });
+    let stdout = "";
+    let stderr = "";
+
+    child.stdout.on("data", (d: Buffer) => {
+      const s = d.toString();
+      stdout += s;
+      out.write(s);
+    });
+    child.stderr.on("data", (d: Buffer) => {
+      const s = d.toString();
+      stderr += s;
+      out.write(s);
+    });
+    child.on("error", (err) => {
+      out.end(`\n[spawn error] ${err.message}\n`);
+      resolve({ exitCode: 1, stdout, stderr: stderr + String(err) });
+    });
+    child.on("close", (code) => {
+      out.end(`\n# exit code: ${code ?? 0}\n`);
+      resolve({ exitCode: code ?? 0, stdout, stderr });
+    });
+  });
 }
 
 // Accepted Conventional Commits types. Anything else falls back to "fix".
@@ -138,13 +161,17 @@ const CLASSIFY_PROMPT = (card: TrelloCard): string =>
 
 // Runs a short claude -p to classify the card. Never throws: on failure it
 // returns { type: "fix", subject: "" } and the caller falls back to the title.
-export async function classifyCard(card: TrelloCard, cwd: string): Promise<Classification> {
+export async function classifyCard(card: TrelloCard, cwd: string, logFile?: string): Promise<Classification> {
   try {
     const { stdout } = await exec(
       "claude",
       ["-p", CLASSIFY_PROMPT(card), "--permission-mode", "plan"],
       { cwd, maxBuffer: 1024 * 1024 }
     );
+    if (logFile) {
+      await mkdir(dirname(logFile), { recursive: true });
+      await writeFile(logFile, `# classify run @ ${new Date().toISOString()}\n\n${stdout}\n`);
+    }
     return parseClassification(stdout);
   } catch {
     return { type: "fix", subject: "" };
