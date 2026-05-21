@@ -15,12 +15,16 @@ export interface CardResult {
   error?: string;
 }
 
+export interface CardRunOptions {
+  customPrompt?: string;
+}
+
 function log(label: string, msg: string): void {
   const ts = new Date().toISOString().slice(11, 19);
   console.error(`[${ts}] [${label}] ${msg}`);
 }
 
-export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string): Promise<CardResult> {
+export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string, options: CardRunOptions = {}): Promise<CardResult> {
   log(idOrUrl, "fetching card from Trello...");
   let card: TrelloCard;
   try {
@@ -59,7 +63,7 @@ export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string
       imagePaths.push(dest);
     }
 
-    const prompt = buildPrompt(card, imagePaths);
+    const prompt = await buildPrompt(card, imagePaths, { customPrompt: options.customPrompt });
     log(label, `running claude to fix the bug (this may take a while). Live log: ${claudeLog}`);
     const result = await runClaude(worktreePath, prompt, claudeLog);
     if (result.exitCode !== 0) {

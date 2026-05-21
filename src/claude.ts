@@ -1,58 +1,72 @@
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { TrelloCard } from "./types/trello";
 
-export function buildPrompt(card: TrelloCard, imagePaths: string[]): string {
-  const imgs = imagePaths.length
-    ? `
+const MODULE_PROMPT_TEMPLATE_PATH = fileURLToPath(new URL("../prompt.md", import.meta.url));
 
-## Attached Images
-Use the Read tool to inspect all attached images carefully before making changes.
+export interface BuildPromptOptions {
+  customPrompt?: string;
+  promptTemplatePath?: string;
+}
 
-${imagePaths.map((p) => `- ${p}`).join("\n")}`
-    : "";
+function promptTemplateCandidates(promptTemplatePath?: string): string[] {
+  if (promptTemplatePath) return [promptTemplatePath];
+
+  const cwdPrompt = join(process.cwd(), "prompt.md");
+  return cwdPrompt === MODULE_PROMPT_TEMPLATE_PATH ? [cwdPrompt] : [cwdPrompt, MODULE_PROMPT_TEMPLATE_PATH];
+}
+
+async function readPromptTemplate(promptTemplatePath?: string): Promise<string> {
+  const candidates = promptTemplateCandidates(promptTemplatePath);
+  for (const candidate of candidates) {
+    try {
+      const prompt = (await readFile(candidate, "utf8")).trim();
+      if (!prompt) throw new Error(`Prompt template is empty: ${candidate}`);
+      return prompt;
+    } catch (err: any) {
+      if (err?.code !== "ENOENT") throw err;
+    }
+  }
+
+  throw new Error(`Prompt template not found. Create prompt.md at ${candidates[0]}`);
+}
+
+function buildAttachedImagesSection(imagePaths: string[]): string {
+  if (imagePaths.length === 0) return "";
 
   return [
-    "You are working inside the OTClient (IglaOTC) highly based on OTClient from Mehah repository.",
-    "Your task is to investigate, understand, and fix the issue described below.",
+    "## Attached Images",
+    "Use the Read tool to inspect all attached images carefully before making changes.",
     "",
-    "## Core Rules",
-    "- Follow every rule and convention defined inside CLAUDE.md of the project directory.",
-    "- NEVER run build, compile, package, or deployment commands.",
-    "- NEVER introduce unnecessary refactors.",
-    "- Preserve existing coding style, architecture, naming conventions, and UI patterns.",
-    "- Prefer minimal, safe, production-ready changes.",
-    "- Avoid breaking compatibility with existing modules and systems.",
-    "- If the issue is related to UI/UX, carefully inspect similar existing implementations before modifying code.",
-    "- If the issue involves MiniWindows, panels, layouts, or OTUI behavior, inspect both Lua and OTUI definitions and how related code does and behaves.",
-    "- Always trace the full execution flow before applying changes.",
-    "- Do not remove existing behavior unless explicitly required by the task.",
+    imagePaths.map((p) => `- ${p}`).join("\n"),
+  ].join("\n");
+}
+
+function buildCustomPromptSection(customPrompt?: string): string {
+  const trimmed = customPrompt?.trim();
+  if (!trimmed) return "";
+
+  return ["## Custom User Prompt", trimmed].join("\n");
+}
+
+export async function buildPrompt(card: TrelloCard, imagePaths: string[], options: BuildPromptOptions = {}): Promise<string> {
+  const promptTemplate = await readPromptTemplate(options.promptTemplatePath);
+  return [
+    promptTemplate,
     "",
-    "## Investigation Process",
-    "1. Read and understand the Trello card completely.",
-    "2. Inspect all relevant files, modules, and dependencies.",
-    "3. Identify the root cause of the issue.",
-    "4. Verify mentally that the fix does not introduce regressions.",
-    "5. Keep changes isolated and focused on the described problem.",
-    "",
-    "## Expected Output",
-    "- Leave all modified files ready for commit.",
-    "- Do NOT commit the changes yourself.",
     `# Trello Card`,
     `Title: ${card.name}`,
     "",
     "## Description",
     card.desc?.trim() || "(No description provided)",
-    imgs,
     "",
-    "## Additional Guidance",
-    "- OTClient code may involve Lua, OTUI, C++, rendering behavior, input systems, networking, or game interface modules.",
-    "- Be careful with UI resizing logic, anchoring, layout propagation, panel fitting, and persistence systems.",
-    "- When changing UI behavior, inspect how other windows/modules handle similar behavior.",
-    "- Prefer consistency with existing OTClient patterns over inventing new abstractions unless is EXTREMELY required due previous analysis.",
-  ].join("\n");
+    buildAttachedImagesSection(imagePaths),
+    "",
+    buildCustomPromptSection(options.customPrompt),
+  ].filter((section) => section !== "").join("\n");
 }
 
 export interface ClaudeResult {

@@ -1,6 +1,9 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { extractCardId, slugify } from "../src/trello.js";
-import { parseClassification, summarizeClaudeFailure } from "../src/claude.js";
+import { buildPrompt, parseClassification, summarizeClaudeFailure } from "../src/claude.js";
 
 describe("extractCardId", () => {
   it("extracts short id from URL", () => {
@@ -67,5 +70,35 @@ describe("summarizeClaudeFailure", () => {
         output: "",
       })
     ).toBe("Warning: no stdin data received in 3s, proceeding without it.");
+  });
+});
+
+describe("buildPrompt", () => {
+  it("reads the prompt template and appends custom prompt text", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trello-agent-test-"));
+    try {
+      const promptTemplatePath = join(dir, "prompt.md");
+      await writeFile(promptTemplatePath, "Base template instructions\n", "utf8");
+
+      const prompt = await buildPrompt(
+        {
+          id: "card-id",
+          name: "Broken rarity frame",
+          desc: "The rarity border is missing.",
+          url: "https://trello.com/c/card-id",
+          attachments: [],
+        },
+        ["C:\\tmp\\image.png"],
+        { customPrompt: "Inspect rarity rendering first.", promptTemplatePath }
+      );
+
+      expect(prompt).toContain("Base template instructions");
+      expect(prompt).toContain("Title: Broken rarity frame");
+      expect(prompt).toContain("The rarity border is missing.");
+      expect(prompt).toContain("C:\\tmp\\image.png");
+      expect(prompt).toContain("## Custom User Prompt\nInspect rarity rendering first.");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

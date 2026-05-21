@@ -19,7 +19,17 @@ with a `<type>: <subject>` message, pushes, and opens a PR.
 ```
 npx tsx src/index.ts run https://trello.com/c/AbC123xy
 npx tsx src/index.ts run AbC123xy XyZ456ab   # parallel
+npx tsx src/index.ts run --custom-prompt="Check the item tooltip flow first." AbC123xy
 ```
+
+## Prompt Customization
+
+Edit `prompt.md` to change the base prompt used for every fix run. The Trello
+card title, description, attached image paths, and optional custom prompt are
+appended automatically.
+
+Use `--custom-prompt="<text>"` to add one-off guidance for a run without editing
+`prompt.md`.
 
 ## Notes
 
