@@ -1,0 +1,47 @@
+import { describe, it, expect } from "vitest";
+import { extractCardId, slugify } from "../src/trello.js";
+import { parseClassification } from "../src/claude.js";
+
+describe("extractCardId", () => {
+  it("extracts short id from URL", () => {
+    expect(extractCardId("https://trello.com/c/AbC123xy/42-title")).toBe("AbC123xy");
+  });
+  it("accepts a bare id", () => {
+    expect(extractCardId("AbC123xy")).toBe("AbC123xy");
+  });
+  it("accepts a 24-hex long id", () => {
+    const long = "5f2e1a9b3c4d5e6f70819203";
+    expect(extractCardId(long)).toBe(long);
+  });
+});
+
+describe("slugify", () => {
+  it("converts title to ascii kebab-case", () => {
+    expect(slugify("Café Über Façade!")).toBe("cafe-uber-facade");
+  });
+  it("truncates to 50 chars", () => {
+    expect(slugify("a".repeat(80)).length).toBeLessThanOrEqual(50);
+  });
+  it("falls back when empty", () => {
+    expect(slugify("!!!")).toBe("card");
+  });
+});
+
+describe("parseClassification", () => {
+  it("parses clean json", () => {
+    expect(parseClassification('{"type":"feat","subject":"Add button"}')).toEqual({
+      type: "feat",
+      subject: "add button",
+    });
+  });
+  it("extracts json surrounded by text", () => {
+    const raw = 'Sure!\n{"type":"chore","subject":"clean up logs."}\ndone';
+    expect(parseClassification(raw)).toEqual({ type: "chore", subject: "clean up logs" });
+  });
+  it("invalid type falls back to fix", () => {
+    expect(parseClassification('{"type":"bugfix","subject":"fix x"}').type).toBe("fix");
+  });
+  it("no json falls back to empty fix", () => {
+    expect(parseClassification("no json here")).toEqual({ type: "fix", subject: "" });
+  });
+});

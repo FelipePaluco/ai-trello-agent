@@ -1,0 +1,21 @@
+{
+  "name": "trello-bug-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "trello-agent": "./src/index.ts" },
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0",
+    "@types/node": "^20.14.0"
+  }
+}
