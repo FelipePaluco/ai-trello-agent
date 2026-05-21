@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { TrelloClient, slugify, type TrelloCard } from "./trello.js";
 import { addWorktree, removeWorktree, hasChanges, commitAll, pushBranch } from "./git.js";
-import { buildPrompt, runClaude, classifyCard } from "./claude.js";
+import { buildPrompt, runClaude, classifyCard, summarizeClaudeFailure } from "./claude.js";
 import { createPR } from "./pr.js";
 import type { Config } from "./types/config.js";
 
@@ -64,7 +64,7 @@ export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string
     const result = await runClaude(worktreePath, prompt, claudeLog);
     if (result.exitCode !== 0) {
       log(label, `claude exited ${result.exitCode}`);
-      return { cardName: card.name, branch, status: "error", worktreePath, error: `claude exited ${result.exitCode}: ${result.stderr.slice(0, 500)}` };
+      return { cardName: card.name, branch, status: "error", worktreePath, error: `claude exited ${result.exitCode}: ${summarizeClaudeFailure(result)}` };
     }
     log(label, "claude finished. Checking for changes...");
 

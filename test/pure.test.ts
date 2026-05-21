@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { extractCardId, slugify } from "../src/trello.js";
-import { parseClassification } from "../src/claude.js";
+import { parseClassification, summarizeClaudeFailure } from "../src/claude.js";
 
 describe("extractCardId", () => {
   it("extracts short id from URL", () => {
@@ -43,5 +43,29 @@ describe("parseClassification", () => {
   });
   it("no json falls back to empty fix", () => {
     expect(parseClassification("no json here")).toEqual({ type: "fix", subject: "" });
+  });
+});
+
+describe("summarizeClaudeFailure", () => {
+  it("prefers useful combined output over the stdin warning", () => {
+    expect(
+      summarizeClaudeFailure({
+        exitCode: 1,
+        stdout: "You've hit your session limit resets 8pm\n",
+        stderr: "Warning: no stdin data received in 3s, proceeding without it.\n",
+        output: "Warning: no stdin data received in 3s, proceeding without it.\nYou've hit your session limit resets 8pm\n",
+      })
+    ).toBe("You've hit your session limit resets 8pm");
+  });
+
+  it("keeps the stdin warning when it is the only output", () => {
+    expect(
+      summarizeClaudeFailure({
+        exitCode: 1,
+        stdout: "",
+        stderr: "Warning: no stdin data received in 3s, proceeding without it.\n",
+        output: "",
+      })
+    ).toBe("Warning: no stdin data received in 3s, proceeding without it.");
   });
 });
