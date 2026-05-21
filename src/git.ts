@@ -8,7 +8,19 @@ async function git(repoPath: string, args: string[]): Promise<string> {
   return stdout.trim();
 }
 
+async function gitSafe(repoPath: string, args: string[]): Promise<void> {
+  try {
+    await git(repoPath, args);
+  } catch {
+    // ignore — best-effort cleanup
+  }
+}
+
 export async function addWorktree(repoPath: string, worktreePath: string, branch: string, base: string): Promise<void> {
+  // Make re-runs idempotent: drop any stale worktree/branch left by a prior attempt.
+  await gitSafe(repoPath, ["worktree", "remove", "--force", worktreePath]);
+  await gitSafe(repoPath, ["worktree", "prune"]);
+  await gitSafe(repoPath, ["branch", "-D", branch]);
   await git(repoPath, ["worktree", "add", "-b", branch, worktreePath, base]);
 }
 

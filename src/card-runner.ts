@@ -78,8 +78,15 @@ export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string
     log(label, `pushing branch ${branch}...`);
     await pushBranch(worktreePath, branch);
     log(label, "opening pull request...");
-    const prUrl = await createPR(worktreePath, cfg.baseBranch, branch, commitTitle, `Card: ${card.url}\n\n${card.desc}`);
-    log(label, `PR opened: ${prUrl}`);
+    let prUrl: string;
+    try {
+      prUrl = await createPR(worktreePath, cfg.baseBranch, branch, commitTitle, `Card: ${card.url}\n\n${card.desc}`);
+      log(label, `PR opened: ${prUrl}`);
+    } catch (err: any) {
+      const reason = err?.code === "ENOENT" ? "gh CLI not found (install GitHub CLI and run `gh auth login`)" : err.message;
+      prUrl = `(PR not created: ${reason})`;
+      log(label, `PR step failed but changes are committed and pushed to ${branch}: ${reason}`);
+    }
 
     await removeWorktree(cfg.clientRepoPath, worktreePath);
     log(label, "worktree removed. Done.");
