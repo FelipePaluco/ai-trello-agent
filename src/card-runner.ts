@@ -15,13 +15,24 @@ export interface CardResult {
   error?: string;
 }
 
+function log(label: string, msg: string): void {
+  const ts = new Date().toISOString().slice(11, 19);
+  console.error(`[${ts}] [${label}] ${msg}`);
+}
+
 export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string): Promise<CardResult> {
+  log(idOrUrl, "fetching card from Trello...");
   let card: TrelloCard;
   try {
     card = await trello.getCard(idOrUrl);
   } catch (err: any) {
+    log(idOrUrl, `getCard failed: ${err.message}`);
     return { cardName: idOrUrl, branch: "-", status: "error", error: `getCard: ${err.message}` };
   }
+
+  const label = card.name;
+  const imgCount = card.attachments.filter((a) => a.isImage).length;
+  log(label, `fetched "${card.name}" (${imgCount} image attachment(s)). Classifying...`);
 
   const { type, subject } = await classifyCard(card, cfg.clientRepoPath);
   const headline = subject || card.name;
@@ -29,8 +40,10 @@ export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string
   const branch = `${type}/${slug}`;
   const commitTitle = `${type}: ${headline}`;
   const worktreePath = join(tmpdir(), "trello-agent", `${card.id}-${slug}`);
+  log(label, `classified as "${type}" → branch ${branch}`);
 
   try {
+    log(label, `creating worktree at ${worktreePath} (base ${cfg.baseBranch})...`);
     await addWorktree(cfg.clientRepoPath, worktreePath, branch, cfg.baseBranch);
 
     const imagePaths: string[] = [];
@@ -39,27 +52,38 @@ export async function runCard(cfg: Config, trello: TrelloClient, idOrUrl: string
       const att = imgAtts[i];
       const ext = att.url.split(".").pop()?.split("?")[0] ?? "png";
       const dest = join(worktreePath, ".trello-images", `${i}.${ext}`);
+      log(label, `downloading image ${i + 1}/${imgAtts.length}: ${att.name}`);
       await trello.downloadImage(att, dest);
       imagePaths.push(dest);
     }
 
     const prompt = buildPrompt(card, imagePaths);
+    log(label, "running claude to fix the bug (this may take a while)...");
     const result = await runClaude(worktreePath, prompt);
     if (result.exitCode !== 0) {
+      log(label, `claude exited ${result.exitCode}`);
       return { cardName: card.name, branch, status: "error", worktreePath, error: `claude exited ${result.exitCode}: ${result.stderr.slice(0, 500)}` };
     }
+    log(label, "claude finished. Checking for changes...");
 
     if (!(await hasChanges(worktreePath))) {
+      log(label, "no changes produced.");
       return { cardName: card.name, branch, status: "no-changes", worktreePath };
     }
 
+    log(label, "committing changes...");
     await commitAll(worktreePath, `${commitTitle}\n\nCard: ${card.url}`);
+    log(label, `pushing branch ${branch}...`);
     await pushBranch(worktreePath, branch);
+    log(label, "opening pull request...");
     const prUrl = await createPR(worktreePath, cfg.baseBranch, branch, commitTitle, `Card: ${card.url}\n\n${card.desc}`);
+    log(label, `PR opened: ${prUrl}`);
 
     await removeWorktree(cfg.clientRepoPath, worktreePath);
+    log(label, "worktree removed. Done.");
     return { cardName: card.name, branch, status: "success", prUrl };
   } catch (err: any) {
+    log(label, `error: ${err.message} (worktree preserved: ${worktreePath})`);
     return { cardName: card.name, branch, status: "error", worktreePath, error: err.message };
   }
 }
