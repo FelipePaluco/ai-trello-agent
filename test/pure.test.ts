@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { extractCardId, slugify } from "../src/trello.js";
-import { buildPrompt, parseClassification, summarizeClaudeFailure } from "../src/claude.js";
+import {
+  buildPrompt,
+  parseClassification,
+  summarizeClaudeFailure,
+  fixProfileForComplexity,
+  formatClaudeStreamLine,
+} from "../src/claude.js";
 
 describe("extractCardId", () => {
   it("extracts short id from URL", () => {
@@ -32,20 +38,92 @@ describe("slugify", () => {
 
 describe("parseClassification", () => {
   it("parses clean json", () => {
-    expect(parseClassification('{"type":"feat","subject":"Add button"}')).toEqual({
+    expect(parseClassification('{"type":"feat","subject":"Add button","complexity":"simple"}')).toEqual({
       type: "feat",
       subject: "add button",
+      complexity: "simple",
     });
   });
   it("extracts json surrounded by text", () => {
-    const raw = 'Sure!\n{"type":"chore","subject":"clean up logs."}\ndone';
-    expect(parseClassification(raw)).toEqual({ type: "chore", subject: "clean up logs" });
+    const raw = 'Sure!\n{"type":"chore","subject":"clean up logs.","complexity":"complex"}\ndone';
+    expect(parseClassification(raw)).toEqual({ type: "chore", subject: "clean up logs", complexity: "complex" });
   });
   it("invalid type falls back to fix", () => {
     expect(parseClassification('{"type":"bugfix","subject":"fix x"}').type).toBe("fix");
   });
+  it("invalid complexity falls back to medium", () => {
+    expect(parseClassification('{"type":"fix","subject":"fix x","complexity":"tiny"}').complexity).toBe("medium");
+  });
   it("no json falls back to empty fix", () => {
-    expect(parseClassification("no json here")).toEqual({ type: "fix", subject: "" });
+    expect(parseClassification("no json here")).toEqual({ type: "fix", subject: "", complexity: "medium" });
+  });
+});
+
+describe("fixProfileForComplexity", () => {
+  it("selects the configured model profile for the classified complexity", () => {
+    const routing = {
+      classify: { model: "haiku", effort: "low" as const },
+      simple: { model: "haiku", effort: "low" as const },
+      medium: { model: "sonnet", effort: "medium" as const },
+      complex: { model: "sonnet", effort: "high" as const },
+      classifyDescriptionChars: 1200,
+    };
+
+    expect(fixProfileForComplexity(routing, "simple")).toEqual({ model: "haiku", effort: "low" });
+    expect(fixProfileForComplexity(routing, "medium")).toEqual({ model: "sonnet", effort: "medium" });
+  });
+});
+
+describe("formatClaudeStreamLine", () => {
+  it("formats streamed assistant text", () => {
+    expect(
+      formatClaudeStreamLine(JSON.stringify({
+        type: "assistant",
+        message: { content: [{ type: "text", text: "Done." }] },
+      }))
+    ).toBe("[assistant]\nDone.");
+  });
+
+  it("formats streamed thinking text", () => {
+    expect(
+      formatClaudeStreamLine(JSON.stringify({
+        type: "assistant",
+        message: { content: [{ type: "thinking", thinking: "Need inspect the Lua module first." }] },
+      }))
+    ).toBe("[thinking]\nNeed inspect the Lua module first.");
+  });
+
+  it("formats tool use events", () => {
+    expect(
+      formatClaudeStreamLine(JSON.stringify({
+        type: "assistant",
+        message: {
+          content: [{ type: "tool_use", name: "Read", input: { file_path: "modules/game_interface/gameinterface.lua" } }],
+        },
+      }))
+    ).toBe("[tool] Read: modules/game_interface/gameinterface.lua");
+  });
+
+  it("suppresses successful startup hooks", () => {
+    expect(
+      formatClaudeStreamLine(JSON.stringify({
+        type: "system",
+        subtype: "hook_response",
+        outcome: "success",
+        output: "large hook payload",
+      }))
+    ).toBeUndefined();
+  });
+
+  it("formats final result events", () => {
+    expect(
+      formatClaudeStreamLine(JSON.stringify({
+        type: "result",
+        subtype: "success",
+        duration_ms: 1234,
+        total_cost_usd: 0.01234,
+      }))
+    ).toBe("[result] success ok 1234ms $0.0123");
   });
 });
 
