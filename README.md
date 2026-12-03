@@ -1,4 +1,4 @@
-# Trello Bug Agent
+# Trello Agent
 
 Takes Trello card URLs/IDs, reads title/description/images, and in parallel:
 classifies the card (Conventional Commits), creates a worktree + branch
